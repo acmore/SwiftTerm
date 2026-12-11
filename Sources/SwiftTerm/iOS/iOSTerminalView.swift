@@ -1706,7 +1706,12 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         // output arrived: stay within the scrollable range here.
         let furthest = max(0, contentSize.height - bounds.height)
         let targetOffset = CGPoint(x: 0, y: min(CGFloat(targetRow) * cellDimension.height, furthest))
-        if contentOffset != targetOffset {
+        // While the user's own scroll is in flight the offset is theirs:
+        // a follow target written under a finger that has barely left the
+        // bottom snapped the view back on every update (Sigmux build 498:
+        // four times in the first 100 ms of a drag under an agent).
+        let userIsScrolling = isTracking || isDragging || isDecelerating
+        if !userIsScrolling, contentOffset != targetOffset {
             isApplyingViewportContentOffset = true
             contentOffset = targetOffset
             isApplyingViewportContentOffset = false
