@@ -1699,7 +1699,13 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
             }
         }
 
-        let targetOffset = CGPoint(x: 0, y: CGFloat(targetRow) * cellDimension.height)
+        // The view is rarely a whole number of rows tall, so the last row's
+        // own offset can lie past the furthest the scroll view scrolls. A
+        // host that keeps the offset in range would then move it back after
+        // every update, and the two would trade writes for as long as
+        // output arrived: stay within the scrollable range here.
+        let furthest = max(0, contentSize.height - bounds.height)
+        let targetOffset = CGPoint(x: 0, y: min(CGFloat(targetRow) * cellDimension.height, furthest))
         if contentOffset != targetOffset {
             isApplyingViewportContentOffset = true
             contentOffset = targetOffset
