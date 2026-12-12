@@ -4819,6 +4819,19 @@ open class Terminal {
     func cmdScrollUp (_ pars: [Int], _ collect: cstring)
     {
         let p = min (rows*2, max (pars.count == 0 ? 1 : pars [0], 1))
+        // tmux batches linefeeds into SU, often with DECLRMM enabled
+        // and full-width margins. Scrolling into history keeps absolute
+        // rows stable for selections, just like a linefeed at the bottom.
+        let fullWidth = !marginMode || (buffer.marginLeft == 0 && buffer.marginRight == cols - 1)
+        if fullWidth && buffer.hasScrollback && buffer.scrollTop == 0 {
+            // An oversized SU clears the region without adding extra blank history.
+            let count = min(p, buffer.scrollBottom + 1)
+            for _ in 0..<count {
+                scroll(isWrapped: false)
+            }
+            return
+        }
+
         let da = CharData.defaultAttr
         noteLinesMoved(buffer.scrollTop + buffer.yBase, buffer.scrollBottom + buffer.yBase)
 
