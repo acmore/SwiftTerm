@@ -158,6 +158,12 @@ class CircularList<T> {
             let countToTrim = count + items.count - array.count
             startIndex = startIndex + countToTrim
             count = array.count
+            // Rows dropped from the head, as `push` and `recycle` count
+            // theirs: a selection is moved by this count. Without it a
+            // line scrolled off under a fixed bottom row (a status line, a
+            // split pane's margin) with the history full left a selection
+            // one row off what it had marked.
+            trimmedCount &+= countToTrim
         } else {
             count = count + items.count
         }
@@ -392,6 +398,12 @@ internal class CircularBufferLineList {
             let countToTrim = count + items.count - array.count
             startIndex = startIndex + countToTrim
             count = array.count
+            // Rows dropped from the head, as `push` and `recycle` count
+            // theirs: a selection is moved by this count. Without it a
+            // line scrolled off under a fixed bottom row (a status line, a
+            // split pane's margin) with the history full left a selection
+            // one row off what it had marked.
+            trimmedCount &+= countToTrim
         } else {
             count = count + items.count
         }
