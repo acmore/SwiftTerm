@@ -408,6 +408,15 @@ public final class Buffer {
         return hasScrollback
     }
     
+    /// The ring's subscript allocates an empty row on read. Visit the
+    /// occupied slots directly, including rows left behind by pop or reflow
+    /// beyond the logical count, which can become visible again.
+    private func resizeAllocatedLines(to width: Int) {
+        for case let line? in lines.getArray() where line.count != width {
+            line.resize(cols: width, fillData: CharData.Null)
+        }
+    }
+
     public func resize (newCols : Int, newRows : Int)
     {
         if marginRight > newCols - 1 {
@@ -420,16 +429,11 @@ public final class Buffer {
         if newMaxLength > lines.maxLength {
             lines.maxLength = newMaxLength
         }
+        // Widen destinations before reflow copies cells into them.
+        if cols < newCols {
+            resizeAllocatedLines(to: newCols)
+        }
         if lines.count > 0 {
-            // Deal with columns increasing (reducing needs to happen after reflow)
-            
-            if cols < newCols {
-                for i in 0..<lines.maxLength {
-                    lines [i].resize (cols: newCols, fillData: CharData.Null)
-                }
-
-            }
-
             // Resize rows in both directions as needed
             var addToY = 0
             if rows < newRows {
@@ -504,26 +508,13 @@ public final class Buffer {
             }
         }
         
-        if isReflowEnabled {
+        if isReflowEnabled && cols != newCols {
             reflow (newCols, newRows)
-            // Trim the end of the line off if cols shrunk
-            if cols > newCols {
-                for i in 0..<lines.maxLength {
-                    lines [i].resize (cols: newCols, fillData: CharData.Null)
-                }
-            }
+            // Narrow only after reflow has read the old cells. When growing,
+            // reflow itself can create rows at the still-current old width.
+            resizeAllocatedLines(to: newCols)
         }
-        
-        // DEBUG: Post-condition
-        if lines.count > 0 {
-            for i in 0..<lines.maxLength {
-                let line = lines [i]
-                if line.count < newCols {
-                    print ("stop here newCols=\(newCols) but the element has: \(line.count)")
-                    abort ()
-                }
-            }
-        }
+
         rows = newRows
         cols = newCols
     }
