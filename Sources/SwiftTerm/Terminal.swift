@@ -977,7 +977,7 @@ open class Terminal {
         xtermTitleSetHex = false
         xtermTitleQueryHex = false
         
-        hyperLinkTracking = nil
+        openHyperlink = nil
         cursorBlink = false
         hostCurrentDirectory = nil
         lineFeedMode = options.convertEol
@@ -1276,7 +1276,8 @@ open class Terminal {
         let buffer = self.buffer
 
         // Fast path: all-ASCII, no charset remapping, no pending partial UTF-8
-        if charset == nil && readingBuffer.putbackBuffer.isEmpty {
+        // (An open hyperlink marks each cell, which the run insert does not.)
+        if charset == nil && readingBuffer.putbackBuffer.isEmpty && openHyperlink == nil {
             var allAscii = true
             for byte in data {
                 if byte >= 0x80 { allAscii = false; break }
@@ -1318,7 +1319,7 @@ open class Terminal {
                         
                         // Every single mapping in the charset only takes one slot
                         chWidth = 1
-                        let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+                        let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
                         buffer.insertCharacter(charData)
                         continue
                     }
@@ -1327,7 +1328,7 @@ open class Terminal {
                 let rune = UnicodeScalar (code)
                 chWidth = UnicodeUtil.columnWidth(rune: rune)
 		if chWidth > 0 {
-                	let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+                	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                 	buffer.insertCharacter(charData)
 		}
                 continue
@@ -1347,7 +1348,7 @@ open class Terminal {
                     let rune = UnicodeScalar(code)
                     chWidth = UnicodeUtil.columnWidth(rune: rune)
                     if chWidth > 0 {
-                    	let charData = makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth))
+                    	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                     	buffer.insertCharacter(charData)
 		    }
                     continue
@@ -1473,7 +1474,7 @@ open class Terminal {
             //if screenReaderMode {
             //    emitChar (ch)
             //}
-            let charData = makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth))
+            let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
             buffer.insertCharacter(charData)
         }
         updateRange(borrowing: buffer, buffer.y)
@@ -1798,43 +1799,46 @@ open class Terminal {
         }
     }
 
-    var hyperLinkTracking: (start: Position, payload: String)? = nil
-    
+    /// The hyperlink OSC 8 opened and has not closed yet. Its atom is
+    /// made with the first cell printed under it, so a link that prints
+    /// nothing takes no slot in the atom table.
+    var openHyperlink: (payload: String, atom: TinyAtom?)? = nil
+
+    /// OSC 8 is a pen attribute, like a colour: the cells printed while a
+    /// link is open belong to it, wherever the cursor goes in between.
+    ///
+    /// The link used to be applied when it closed, to every cell between
+    /// where the cursor was at the opening and where it was at the
+    /// closing. A program that moves the cursor while a link is open (a
+    /// full-screen interface closing the link only when it next prints a
+    /// cell without one, rows further down) turned every row in between
+    /// into that link.
     func oscHyperlink (_ data: ArraySlice<UInt8>)
     {
-        let buffer = self.buffer
         if data.count == 1 && data [data.startIndex] == UInt8 (ascii: ";") {
-            // We only had the terminator, so we can close ";"
-            if let hlt = hyperLinkTracking {
-                let str = hlt.payload
-                if let urlToken = TinyAtom.lookup (value: str) {
-                    //print ("Setting the text from \(hlt.start) to \(buffer.x) on line \(buffer.y+buffer.yBase) to \(str)")
-                    
-                    // Between the time the flag was set, and now `y` might have changed negatively,
-                    // in that case, we do not flag any sequence as a hyperlink
-                    if hlt.start.row <= buffer.y+buffer.yBase {
-                        for y in hlt.start.row...(buffer.y+buffer.yBase) {
-                            let line = buffer.lines [y]
-                            let startCol = y == hlt.start.row ? min (hlt.start.col, cols-1) : 0
-                            let endCol = y == buffer.y ? min (buffer.x, cols-1) : (marginMode ? buffer.marginRight : cols-1)
-                            if endCol > startCol {
-                                for x in startCol...endCol {
-                                    var cd = line [x]
-                                    cd.setPayload(atom: urlToken)
-                                    line [x] = cd
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            hyperLinkTracking = nil
+            // Only the terminator: the link closes.
+            openHyperlink = nil
         } else {
             // The payload is UTF-8: emitters write IRIs and, autolinking
             // prose, sometimes sweep in punctuation like a fullwidth "）".
             // Decoding it as ASCII dropped such a link altogether.
-            hyperLinkTracking = (start: Position(col: buffer.x, row: buffer.y+buffer.yBase), payload: String (bytes:data, encoding: .utf8) ?? "")
+            openHyperlink = (payload: String (bytes: data, encoding: .utf8) ?? "", atom: nil)
         }
+    }
+
+    /// `cell`, about to be printed, as part of the open hyperlink if there
+    /// is one (and the atom table has room for it).
+    func linked (_ cell: CharData) -> CharData
+    {
+        guard var link = openHyperlink else { return cell }
+        if link.atom == nil {
+            link.atom = TinyAtom.lookup (value: link.payload)
+            openHyperlink = link
+        }
+        guard let atom = link.atom else { return cell }
+        var cell = cell
+        cell.setPayload (atom: atom)
+        return cell
     }
     
     // Copy to clipboard: ESC ] 52 ; Pc ; Pd BEL|ST
@@ -3552,7 +3556,7 @@ open class Terminal {
         charset = nil
         setgLevel (0)
         conformance = .vt500
-        hyperLinkTracking = nil
+        openHyperlink = nil
         lineFeedMode = options.convertEol
         resetAllColors()
         tdel?.showCursor(source: self)

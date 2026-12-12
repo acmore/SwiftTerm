@@ -66,6 +66,75 @@ final class LinkLookupTests: TerminalDelegate {
         #expect(mismatches.isEmpty, "\(mismatches.prefix(5))")
     }
 
+    private func explicit(_ terminal: Terminal, col: Int, row: Int) -> String? {
+        terminal.link(at: .screen(Position(col: col, row: row)), mode: .explicitOnly)
+    }
+
+    /// A full-screen program prints a link, moves the cursor to draw rows
+    /// further down, and closes the link only when it next prints a cell
+    /// without one. The rows it passed over are not that link.
+    @Test func testCursorMovesWhileALinkIsOpenLinkOnlyThePrintedCells() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 20, rows: 8))
+        terminal.feed(text: "\u{1b}[2;1Hplain row\u{1b}[5;1Hfooter row")
+        terminal.feed(text: "\u{1b}[1;3H\u{1b}]8;;https://example.com\u{07}link")
+        terminal.feed(text: "\u{1b}[7;1H\u{1b}]8;;\u{07}status")
+
+        #expect(explicit(terminal, col: 2, row: 0) == "https://example.com")
+        #expect(explicit(terminal, col: 5, row: 0) == "https://example.com")
+        #expect(explicit(terminal, col: 1, row: 0) == nil)
+        #expect(explicit(terminal, col: 6, row: 0) == nil)
+        for row in 1...6 {
+            for col in [0, 3, 19] {
+                #expect(explicit(terminal, col: col, row: row) == nil, "row \(row) col \(col)")
+            }
+        }
+    }
+
+    /// The link is a pen attribute: what is printed after a cursor move,
+    /// with the link still open, belongs to it too.
+    @Test func testCellsPrintedAfterAMoveUnderAnOpenLinkAreTheLink() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 20, rows: 4))
+        terminal.feed(text: "\u{1b}]8;;https://example.com\u{07}one\u{1b}[3;5Htwo\u{1b}]8;;\u{07} x")
+
+        #expect(explicit(terminal, col: 0, row: 0) == "https://example.com")
+        #expect(explicit(terminal, col: 4, row: 2) == "https://example.com")
+        #expect(explicit(terminal, col: 6, row: 2) == "https://example.com")
+        #expect(explicit(terminal, col: 8, row: 2) == nil)
+        #expect(explicit(terminal, col: 0, row: 1) == nil)
+        #expect(explicit(terminal, col: 0, row: 2) == nil)
+    }
+
+    @Test func testALinkThatWrapsCoversBothRowsAndWideCells() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 6, rows: 3))
+        terminal.feed(text: "ab\u{1b}]8;;https://example.com\u{07}cd中文ef\u{1b}]8;;\u{07}gh")
+
+        #expect(explicit(terminal, col: 1, row: 0) == nil)
+        #expect(explicit(terminal, col: 2, row: 0) == "https://example.com")
+        #expect(explicit(terminal, col: 4, row: 0) == "https://example.com")
+        #expect(explicit(terminal, col: 5, row: 0) == "https://example.com", "the second half of a wide cell")
+        #expect(explicit(terminal, col: 0, row: 1) == "https://example.com")
+        #expect(explicit(terminal, col: 3, row: 1) == "https://example.com")
+        #expect(explicit(terminal, col: 4, row: 1) == nil)
+    }
+
+    @Test func testPrintingOverALinkWithoutOneRemovesIt() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 20, rows: 2))
+        terminal.feed(text: "\u{1b}]8;;https://example.com\u{07}link\u{1b}]8;;\u{07}")
+        terminal.feed(text: "\u{1b}[1;1Hxy")
+
+        #expect(explicit(terminal, col: 0, row: 0) == nil)
+        #expect(explicit(terminal, col: 1, row: 0) == nil)
+        #expect(explicit(terminal, col: 2, row: 0) == "https://example.com")
+    }
+
+    @Test func testANewLinkReplacesTheOpenOneWithoutAClose() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 20, rows: 2))
+        terminal.feed(text: "\u{1b}]8;;https://a.example\u{07}aa\u{1b}]8;;https://b.example\u{07}bb\u{1b}]8;;\u{07}")
+
+        #expect(explicit(terminal, col: 1, row: 0) == "https://a.example")
+        #expect(explicit(terminal, col: 2, row: 0) == "https://b.example")
+    }
+
     @Test func testImplicitUrlLookup() {
         let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 40, rows: 1))
         terminal.feed(text: "https://example.com tail")
