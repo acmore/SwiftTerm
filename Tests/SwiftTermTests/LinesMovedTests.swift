@@ -33,10 +33,17 @@ final class LinesMovedTests: TerminalDelegate {
         #expect(moves.contains(2...7))
     }
 
-    @Test func testScrollUpDeleteInsertAndReverseIndexReport() {
+    @Test func testFullScreenScrollUpIntoScrollbackIsQuiet() {
         let t = terminal()
         t.feed(text: "\u{1b}[2S")
-        #expect(!moves.isEmpty)
+        #expect(t.buffer.yBase == 2)
+        #expect(moves.isEmpty)
+    }
+
+    @Test func testRegionScrollUpDeleteInsertAndReverseIndexReport() {
+        let t = terminal()
+        t.feed(text: "\u{1b}[3;8r\u{1b}[2S")
+        #expect(moves.contains(2...7))
 
         let t2 = terminal()
         t2.feed(text: "\u{1b}[4;1H\u{1b}[2M")   // DL at row 4
