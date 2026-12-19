@@ -32,6 +32,25 @@ final class IOSScrollerOffsetTests: XCTestCase {
         XCTAssertEqual(view.contentOffset.y, bottom(view), accuracy: 0.01)
     }
 
+    /// The furthest offset is the bottom. With a part row to spare it falls
+    /// inside the row before the last screen's first; read as that row, the
+    /// cursor's own row counted as off screen and the caret was taken away.
+    func testTheFurthestOffsetIsTheLastScreenAndKeepsItsCaret() {
+        let view = makeView()
+        let buffer = view.getTerminal().displayBuffer
+        let lastScreen = buffer.lines.count - buffer.rows
+        XCTAssertEqual(buffer.y, buffer.rows - 1, "the fixture leaves the cursor on the last row")
+        // A scroll that ends at the bottom, as a finger's does.
+        view.contentOffset.y = bottom(view) - 40
+        view.contentOffset.y = bottom(view)
+        XCTAssertEqual(view.getTerminal().displayBuffer.yDisp, lastScreen)
+        view.updateCursorPosition()
+        XCTAssertTrue(view.caretView?.superview === view, "the caret is shown on the last row")
+        // One row short of the bottom is not the bottom.
+        view.contentOffset.y = bottom(view) - view.cellDimension.height
+        XCTAssertLessThan(view.getTerminal().displayBuffer.yDisp, lastScreen)
+    }
+
     func testAnUpdateLeavesTheOffsetUnderADragAlone() {
         let view = makeView()
         let dragged = bottom(view) - 10

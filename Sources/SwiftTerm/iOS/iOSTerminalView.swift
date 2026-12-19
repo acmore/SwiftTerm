@@ -1731,7 +1731,15 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
         let displayBuffer = terminal.displayBuffer
         guard displayBuffer.rows > 0 else { return }
 
-        let visibleRow = Int(floor(contentOffset.y / cellDimension.height))
+        // The furthest the view scrolls is the last screen, whichever row
+        // that offset falls in. updateScroller keeps the offset in range, so
+        // with a part row of height to spare the bottom lies inside the row
+        // before the last screen's first; read as that row, the cursor's own
+        // row counted as off screen and its caret was removed.
+        let furthest = max(0, contentSize.height - bounds.height)
+        let visibleRow = contentOffset.y >= furthest - 0.5
+            ? maxTopVisibleRow
+            : Int(floor(contentOffset.y / cellDimension.height))
         let clampedRow = max(0, min(visibleRow, maxTopVisibleRow))
         guard clampedRow != displayBuffer.yDisp else { return }
 
