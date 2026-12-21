@@ -82,6 +82,19 @@ final class LinkLookupTests: TerminalDelegate {
         #expect(explicit(terminal, col: 0, row: 1) == "https://example.com/after")
     }
 
+    /// Swift considers each pair equal, but the host can serve different
+    /// resources at the two paths. The atom table is shared across terminals.
+    @Test(arguments: [("caf\u{00E9}", "cafe\u{0301}"), ("\u{212A}", "K")])
+    func testCanonicallyEquivalentLinksKeepTheirUTF8(first: String, second: String) throws {
+        for path in [first, second] {
+            let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 20, rows: 2))
+            let url = "https://example.com/\(path)"
+            terminal.feed(text: "\u{1b}]8;;\(url)\u{07}link\u{1b}]8;;\u{07}")
+            let link = try #require(explicit(terminal, col: 0, row: 0))
+            #expect(link.utf8.elementsEqual(url.utf8))
+        }
+    }
+
     private func explicit(_ terminal: Terminal, col: Int, row: Int) -> String? {
         terminal.link(at: .screen(Position(col: col, row: row)), mode: .explicitOnly)
     }

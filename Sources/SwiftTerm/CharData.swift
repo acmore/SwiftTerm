@@ -198,7 +198,7 @@ public struct TinyAtom {
     /// OSC 8 link every time they repaint it, and codes are never reused,
     /// so without this a repainting interface used up the table in
     /// minutes and every later link lost its target.
-    private static var codes: [String:UInt16] = [:]
+    private static var codes: [Data:UInt16] = [:]
     private static var lastUsed: Int = 0
     private static var lastCollected: Int = 0
     static let empty = TinyAtom (code: 0)
@@ -208,20 +208,27 @@ public struct TinyAtom {
         self.code = code
     }
 
+    /// Swift String equality treats canonically equivalent spellings as equal.
+    /// OSC 8 targets can differ by those bytes, so key the full payload, including parameters.
+    private static func stringKey(for value: Any?) -> Data? {
+        guard let string = value as? String else { return nil }
+        return Data(string.utf8)
+    }
+
     /// Returns the TinyAtom associated with the specified url, or nil if we ran out of space.
-    /// A string value that already has an atom gets that atom back.
+    /// A byte-identical string value that already has an atom gets that atom back.
     public static func lookup (value: Any) -> TinyAtom? {
         lock.lock()
         defer { lock.unlock() }
-        let string = value as? String
-        if let string, let code = codes [string] {
+        let key = stringKey(for: value)
+        if let key, let code = codes [key] {
             return TinyAtom (code: code)
         }
         let next = lastUsed + 1
         if next < UInt16.max {
             map [UInt16 (next)] = value
-            if let string {
-                codes [string] = UInt16 (next)
+            if let key {
+                codes [key] = UInt16 (next)
             }
             lastUsed = next
             return TinyAtom (code: UInt16 (next))
@@ -231,8 +238,8 @@ public struct TinyAtom {
 
     /// Drops `code` from both tables. The caller holds `lock`.
     private static func remove(code: UInt16) {
-        if let string = map.removeValue(forKey: code) as? String {
-            codes.removeValue(forKey: string)
+        if let key = stringKey(for: map.removeValue(forKey: code)) {
+            codes.removeValue(forKey: key)
         }
     }
 
