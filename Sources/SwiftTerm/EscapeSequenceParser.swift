@@ -221,6 +221,13 @@ public class EscapeSequenceParser {
         // accept both (BEL is harmless for SOS/PM, which nothing emits).
         table.add (code: 0x07, state: .sosPmApcString, action: .ignore, next: .ground)
         table.add (code: 0x7f, state: .sosPmApcString, action: .ignore, next: .sosPmApcString)
+        // A UTF-8 title (ESC k 中文 ST) puts lead bytes >= 0xa0 and
+        // continuation bytes 0x80-0x9f in this string. Read as 8-bit C1
+        // controls they ended or aborted it, and the rest of the title was
+        // printed. The payload is discarded, so keep all of them; the string
+        // ends on ESC \ or BEL (CAN and SUB still abort through ESC's rules).
+        table.add (codes: r (low: 0x80, high: 0xa0), state: .sosPmApcString, action: .ignore, next: .sosPmApcString)
+        table.add (code: NonAsciiPrintable, state: .sosPmApcString, action: .ignore, next: .sosPmApcString)
         // csi entries
         table.add (code: 0x5b, state: .escape, action: .clear, next: .csiEntry)
         table.add (codes: r (low: 0x40, high: 0x7f), state: .csiEntry, action: .csiDispatch, next: .ground)
