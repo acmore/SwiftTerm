@@ -194,32 +194,52 @@ public struct TinyAtom {
     /// can be driven from different threads, so every access takes the lock.
     private static let lock = NSLock()
     private static var map: [UInt16:Any] = [:]
+    /// The atom of each string value in `map`. Programs re-emit the same
+    /// OSC 8 link every time they repaint it, and codes are never reused,
+    /// so without this a repainting interface used up the table in
+    /// minutes and every later link lost its target.
+    private static var codes: [String:UInt16] = [:]
     private static var lastUsed: Int = 0
     private static var lastCollected: Int = 0
     static let empty = TinyAtom (code: 0)
-   
+
     private init(code: UInt16)
     {
         self.code = code
     }
-    
-    /// Returns the TinyAtom associated with the specified url, or nil if we ran out of space
+
+    /// Returns the TinyAtom associated with the specified url, or nil if we ran out of space.
+    /// A string value that already has an atom gets that atom back.
     public static func lookup (value: Any) -> TinyAtom? {
         lock.lock()
         defer { lock.unlock() }
+        let string = value as? String
+        if let string, let code = codes [string] {
+            return TinyAtom (code: code)
+        }
         let next = lastUsed + 1
         if next < UInt16.max {
             map [UInt16 (next)] = value
+            if let string {
+                codes [string] = UInt16 (next)
+            }
             lastUsed = next
             return TinyAtom (code: UInt16 (next))
         }
         return nil
     }
-    
+
+    /// Drops `code` from both tables. The caller holds `lock`.
+    private static func remove(code: UInt16) {
+        if let string = map.removeValue(forKey: code) as? String {
+            codes.removeValue(forKey: string)
+        }
+    }
+
     public static func release(code: UInt16) {
         lock.lock()
         defer { lock.unlock() }
-        map.removeValue(forKey: code)
+        remove(code: code)
     }
 
     /// Whether atoms were created since the last collection.
@@ -238,7 +258,7 @@ public struct TinyAtom {
         for code in UInt16(lastCollected + 1)...UInt16(lastUsed) {
             if used.contains(code) { break }
             lastCollected = Int(code)
-            map.removeValue(forKey: code)
+            remove(code: code)
         }
     }
     

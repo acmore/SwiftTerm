@@ -66,6 +66,22 @@ final class LinkLookupTests: TerminalDelegate {
         #expect(mismatches.isEmpty, "\(mismatches.prefix(5))")
     }
 
+    /// Programs re-emit their links on every repaint. A repaint of the
+    /// same link takes no new slot, so repainting more often than the atom
+    /// table has slots leaves new links working.
+    @Test func testRepaintingALinkReusesItsAtom() {
+        let terminal = Terminal(delegate: self, options: TerminalOptions(cols: 40, rows: 2, scrollback: 0))
+        let repaint = "\u{1b}[H\u{1b}]8;id=pr;https://example.com/repaint\u{1b}\\PR #1\u{1b}]8;;\u{1b}\\"
+        terminal.feed(text: repaint)
+        let first = terminal.displayBuffer.lines[0][0].payload.code
+        terminal.feed(text: String(repeating: repaint, count: Int(UInt16.max) + 10))
+        #expect(terminal.displayBuffer.lines[0][0].payload.code == first)
+
+        terminal.feed(text: "\u{1b}[2;1H\u{1b}]8;;https://example.com/after\u{07}next\u{1b}]8;;\u{07}")
+        #expect(explicit(terminal, col: 0, row: 0) == "https://example.com/repaint")
+        #expect(explicit(terminal, col: 0, row: 1) == "https://example.com/after")
+    }
+
     private func explicit(_ terminal: Terminal, col: Int, row: Int) -> String? {
         terminal.link(at: .screen(Position(col: col, row: row)), mode: .explicitOnly)
     }
