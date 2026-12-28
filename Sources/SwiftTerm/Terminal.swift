@@ -929,6 +929,7 @@ open class Terminal {
         rows = max (options.rows, MINIMUM_ROWS)
         
         if isReset {
+            clearRepeatGraphic()
             resetNormalBuffer()
             activateNormalBuffer(clearAlt: false)
         } else {
@@ -1270,6 +1271,19 @@ open class Terminal {
     
     // TODO: was this unused
     var lastBufferCol: Int = 0
+
+    // REP repeats the graphic character that comes right before its
+    // sequence in the data stream, as xterm. A control inside the CSI can
+    // move the cursor or scroll the cell away, so the text and width are
+    // kept here and not read back from the screen. A print run records its
+    // last character; the parser clears it when a control or a sequence
+    // completes.
+    var repeatGraphic: (character: Character, width: Int8)?
+
+    @inline(__always)
+    final func clearRepeatGraphic () {
+        repeatGraphic = nil
+    }
     
     func handlePrint (_ data: ArraySlice<UInt8>)
     {
@@ -1287,6 +1301,9 @@ open class Terminal {
                 let consumed = buffer.insertAsciiRun(data, attribute: curAttr)
                 if consumed == data.count {
                     updateRange(borrowing: buffer, buffer.y)
+                    if let last = data.last {
+                        repeatGraphic = (Character (UnicodeScalar (last)), 1)
+                    }
                     return
                 }
                 // Partial consume (insertMode active) — fall through to per-char path
@@ -1296,7 +1313,12 @@ open class Terminal {
         readingBuffer.prepare(data)
 
         updateRange(borrowing: buffer, buffer.y)
+        // Only the last graphic of the run can precede REP: it stays empty
+        // when the run ends in an incomplete or a discarded character.
+        var repeated: (character: Character, width: Int8)?
+        defer { repeatGraphic = repeated }
         while readingBuffer.hasNext() {
+            repeated = nil
             var ch: Character = " "
             var chWidth: Int = 0
             let code = readingBuffer.getNext()
@@ -1321,6 +1343,7 @@ open class Terminal {
                         chWidth = 1
                         let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
                         buffer.insertCharacter(charData)
+                        repeated = (ch, 1)
                         continue
                     }
                 }
@@ -1330,6 +1353,7 @@ open class Terminal {
 		if chWidth > 0 {
                 	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                 	buffer.insertCharacter(charData)
+                	repeated = (Character (rune), Int8 (chWidth))
 		}
                 continue
             } else if readingBuffer.bytesLeft() >= (n-1) {
@@ -1350,6 +1374,7 @@ open class Terminal {
                     if chWidth > 0 {
                     	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                     	buffer.insertCharacter(charData)
+                    	repeated = (Character (rune), Int8 (chWidth))
 		    }
                     continue
                 }
@@ -1460,6 +1485,7 @@ open class Terminal {
                                 }
                                 existingLine [lastx] = cd
                                 updateRange(borrowing: buffer, last.y)
+                                repeated = (newCh, cd.width)
                                 continue
                             }
                         }
@@ -1476,6 +1502,7 @@ open class Terminal {
             //}
             let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
             buffer.insertCharacter(charData)
+            repeated = (ch, Int8 (chWidth))
         }
         updateRange(borrowing: buffer, buffer.y)
         readingBuffer.done ()
@@ -2870,7 +2897,7 @@ open class Terminal {
         let rid = pars.count > 0 ? pars [0] : 1
         let _ = pars.count > 1 ? pars [1] : 0
         var result = "0000"
-        if (tdel?.isProcessTrusted(source: self) ?? false) && pars.count > 2 {
+        if options.enableRectangularAreaChecksum && (tdel?.isProcessTrusted(source: self) ?? false) && pars.count > 2 {
             if let (top, left, bottom, right) = getRectangleFromRequest(pars [2...]) {
                 for row in top...bottom {
                     let line = buffer.lines [row+buffer.yBase]
@@ -4698,11 +4725,12 @@ open class Terminal {
     //
     func cmdRepeatPrecedingCharacter (_ pars: [Int], _ collect: cstring)
     {
+        // After a control or another sequence there is nothing to repeat.
+        guard let graphic = repeatGraphic else { return }
         // Maximum repeat, to avoid a denial of service
         let maxRepeat = cols*rows*2
         let p = min (maxRepeat, max (pars.count == 0 ? 1 : pars [0], 1))
-        let line = buffer.lines [buffer.yBase + buffer.y]
-        let chData = buffer.x - 1 < 0 ? CharData (attribute: CharData.defaultAttr) : line [buffer.x - 1]
+        let chData = linked (makeCharData (attribute: curAttr, char: graphic.character, size: graphic.width))
         
         for _ in 0..<p {
             insertCharacter(chData)

@@ -55,7 +55,10 @@ final class SwiftTermTests {
         
         let psem = DispatchSemaphore(value: 0)
         
-        let t = HeadlessTerminal (queue: SwiftTermTests.queue) { exitCode in
+        // esctest reads the screen with DECRQCRA.
+        var options = TerminalOptions.default
+        options.enableRectangularAreaChecksum = true
+        let t = HeadlessTerminal (queue: SwiftTermTests.queue, options: options) { exitCode in
             Thread.sleep(forTimeInterval: 1)
             psem.signal ()
         }

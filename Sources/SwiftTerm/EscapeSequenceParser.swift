@@ -867,6 +867,13 @@ public class EscapeSequenceParser {
                 printStateReset()
             }
             currentState = ParserState (rawValue: transition & 15)!
+            // As in xterm, a completed control or sequence ends the lifetime
+            // of the graphic for REP. A control inside CSI moves the cursor
+            // and leaves the sequence in progress. Print runs skip this loop
+            // tail and record their own last graphic.
+            if currentState == .ground {
+                terminal?.clearRepeatGraphic()
+            }
             i += 1
         }
         // push leftover pushable buffers to terminal
