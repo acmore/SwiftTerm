@@ -1313,12 +1313,12 @@ open class Terminal {
         readingBuffer.prepare(data)
 
         updateRange(borrowing: buffer, buffer.y)
-        // Only the last graphic of the run can precede REP: it stays empty
-        // when the run ends in an incomplete or a discarded character.
+        // Only the last graphic of the run can precede REP, so only the
+        // last character is recorded: it stays empty when the run ends in
+        // an incomplete or a discarded character.
         var repeated: (character: Character, width: Int8)?
         defer { repeatGraphic = repeated }
         while readingBuffer.hasNext() {
-            repeated = nil
             var ch: Character = " "
             var chWidth: Int = 0
             let code = readingBuffer.getNext()
@@ -1343,7 +1343,7 @@ open class Terminal {
                         chWidth = 1
                         let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
                         buffer.insertCharacter(charData)
-                        repeated = (ch, 1)
+                        if !readingBuffer.hasNext() { repeated = (ch, 1) }
                         continue
                     }
                 }
@@ -1353,7 +1353,7 @@ open class Terminal {
 		if chWidth > 0 {
                 	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                 	buffer.insertCharacter(charData)
-                	repeated = (Character (rune), Int8 (chWidth))
+                    if !readingBuffer.hasNext() { repeated = (Character (rune), Int8 (chWidth)) }
 		}
                 continue
             } else if readingBuffer.bytesLeft() >= (n-1) {
@@ -1374,7 +1374,7 @@ open class Terminal {
                     if chWidth > 0 {
                     	let charData = linked (makeCharData (attribute: curAttr, scalar: rune, size: Int8 (chWidth)))
                     	buffer.insertCharacter(charData)
-                    	repeated = (Character (rune), Int8 (chWidth))
+                        if !readingBuffer.hasNext() { repeated = (Character (rune), Int8 (chWidth)) }
 		    }
                     continue
                 }
@@ -1485,7 +1485,7 @@ open class Terminal {
                                 }
                                 existingLine [lastx] = cd
                                 updateRange(borrowing: buffer, last.y)
-                                repeated = (newCh, cd.width)
+                                if !readingBuffer.hasNext() { repeated = (newCh, cd.width) }
                                 continue
                             }
                         }
@@ -1502,7 +1502,7 @@ open class Terminal {
             //}
             let charData = linked (makeCharData (attribute: curAttr, char: ch, size: Int8 (chWidth)))
             buffer.insertCharacter(charData)
-            repeated = (ch, Int8 (chWidth))
+            if !readingBuffer.hasNext() { repeated = (ch, Int8 (chWidth)) }
         }
         updateRange(borrowing: buffer, buffer.y)
         readingBuffer.done ()
