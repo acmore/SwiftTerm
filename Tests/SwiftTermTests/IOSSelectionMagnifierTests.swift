@@ -43,7 +43,7 @@ final class IOSSelectionMagnifierTests: XCTestCase {
         view.feed(text: (0..<80).map { "row \($0) abcdefghijklmnopqrstuvwxyz" }.joined(separator: "\r\n"))
         view.contentOffset = .zero
         let recorder = Recorder()
-        view.makeSelectionMagnifier = { _, host in
+        view.makeSelectionMagnifier = { host, _ in
             recorder.begins += 1
             recorder.hosts.append(host)
             return SelectionMagnifierSession(move: { recorder.moves.append(($0, $1)) },

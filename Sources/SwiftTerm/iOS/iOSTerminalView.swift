@@ -151,16 +151,16 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
     /// only showing the edit menu.
     public var longPressSelectsWord: Bool = false
 
-    /// Show the system text loupe while selecting words or dragging handles.
-    /// Opt-in; available on iOS 17 and later. Other platforms keep selection
-    /// behavior unchanged. Does not make the terminal first responder.
+    /// Show a loupe while selecting words or dragging handles. Opt-in.
+    /// Does not make the terminal first responder.
     public var showsSelectionMagnifier: Bool = false {
         didSet { if !showsSelectionMagnifier { hideSelectionMagnifier() } }
     }
     private var selectionMagnifier: SelectionMagnifierSession?
     private var longPressMagnifierAnchor: Position?
-    var makeSelectionMagnifier: (CGPoint, UIView) -> SelectionMagnifierSession? = {
-        SelectionMagnifierSession.begin(at: $0, in: $1)
+    /// The host and the view to magnify.
+    var makeSelectionMagnifier: (UIView, UIView) -> SelectionMagnifierSession? = {
+        SelectionMagnifierSession.begin(in: $0, magnifying: $1)
     }
     /// When false, a single tap does not clear an active selection; the host
     /// decides what a tap means while selecting (e.g. extend to the tap).
@@ -1172,15 +1172,13 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
                                   max(bounds.minY, bounds.maxY - cellDimension.height)),
                            width: 1, height: cellDimension.height)
         // The loupe lives in the root view controller's view, not in this
-        // scroll view: UIKit clips its sample to the hosting view, so a
-        // session begun here went blank whenever the finger reached the left
-        // or right edge of the terminal or slid off it onto a key bar. The
-        // window itself is not accepted as a host (no loupe at all).
+        // scroll view: it sits above the terminal's first rows and over a
+        // key bar when the finger slides off the terminal.
         let host: UIView = window.rootViewController?.view ?? window
         let hostTouch = convert(touch, to: host)
         let hostCaret = convert(caret, to: host)
         if selectionMagnifier == nil {
-            selectionMagnifier = makeSelectionMagnifier(CGPoint(x: hostCaret.midX, y: hostCaret.midY), host)
+            selectionMagnifier = makeSelectionMagnifier(host, self)
         }
         selectionMagnifier?.move(hostTouch, hostCaret)
     }
