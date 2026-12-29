@@ -2974,6 +2974,11 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
 
     /// Normalized selected buffer rows, nil when nothing is selected.
     public var selectedRowRange: ClosedRange<Int>? { selection.selectedRows }
+    /// The selection's two ends as buffer positions, in the order they
+    /// are held (the end may come before the start), or nil without one.
+    public var selectedPositions: (start: Position, end: Position)? {
+        selection.active ? (selection.start, selection.end) : nil
+    }
 
     /// The selected text, nil when nothing is selected.
     public var selectedText: String? { selection.active ? selection.getSelectedText() : nil }
