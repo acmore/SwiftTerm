@@ -23,7 +23,9 @@ final class SelectionLoupeView: UIView {
     private weak var source: UIView?
     /// The point of the source at the loupe's middle.
     private var focus = CGPoint.zero
-    private let lens = Lens()
+    private let lens = UIView()
+    private var picture: UIView?
+    private var frames: CADisplayLink?
 
     init(source: UIView) {
         self.source = source
@@ -35,8 +37,7 @@ final class SelectionLoupeView: UIView {
         layer.shadowRadius = 10
         layer.shadowOffset = CGSize(width: 0, height: 4)
         lens.frame = bounds
-        lens.owner = self
-        lens.isOpaque = true
+        lens.backgroundColor = source.backgroundColor ?? source.layer.backgroundColor.map(UIColor.init(cgColor:)) ?? .black
         lens.layer.cornerRadius = Self.size.height / 2
         lens.layer.cornerCurve = .continuous
         lens.layer.masksToBounds = true
@@ -49,6 +50,20 @@ final class SelectionLoupeView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// While it is on show the loupe takes a new picture every frame: the
+    /// picture is of what the source has on screen, which a change of the
+    /// selection reaches one frame after the loupe was moved for it, and
+    /// which a running program changes with no move at all.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        frames?.invalidate()
+        frames = nil
+        guard window != nil else { return }
+        let link = CADisplayLink(target: FrameTarget(self), selector: #selector(FrameTarget.frame))
+        link.add(to: .main, forMode: .common)
+        frames = link
+    }
 
     /// Where the loupe's frame goes in a host of `bounds` (already inset
     /// to where it may be) for a caret and a touch in the host's
@@ -77,35 +92,41 @@ final class SelectionLoupeView: UIView {
         frame = Self.frame(caret: caret, touch: touch, in: host.bounds.inset(by: host.safeAreaInsets))
         let point = host.convert(CGPoint(x: caret.midX, y: caret.midY), to: source)
         focus = CGPoint(x: Self.focusX(caret: point.x, in: source.bounds), y: point.y)
-        lens.setNeedsDisplay()
+        refresh()
     }
 
-    /// The source drawn again, larger, with `focus` at the middle. Drawn
-    /// from the source's layer and not from the screen: the loupe then
-    /// never shows itself, and shows the selection as the source has it
-    /// now, before the screen does.
-    fileprivate func drawLens(in context: CGContext, bounds: CGRect) {
-        guard let source else { return }
-        context.setFillColor((source.backgroundColor ?? source.layer.backgroundColor.map(UIColor.init(cgColor:)) ?? .black).cgColor)
-        context.fill(bounds)
-        context.translateBy(x: bounds.midX, y: bounds.midY)
-        context.scaleBy(x: Self.magnification, y: Self.magnification)
-        context.translateBy(x: -focus.x, y: -focus.y)
-        // A scroll view's layer draws from its bounds' origin.
-        context.translateBy(x: source.bounds.minX, y: source.bounds.minY)
-        // What the source has to draw it draws now: its layer is read as
-        // it is, and the selection has just changed.
-        source.layer.displayIfNeeded()
-        source.layer.render(in: context)
+    /// The part of the source the loupe shows, in the source's coordinates,
+    /// and where its picture goes in the loupe: `focus` at the loupe's
+    /// middle, cut to what the source has in view.
+    static func picture(focus: CGPoint, in visible: CGRect) -> (source: CGRect, lens: CGRect)? {
+        let shown = CGSize(width: size.width / magnification, height: size.height / magnification)
+        let wanted = CGRect(x: focus.x - shown.width / 2, y: focus.y - shown.height / 2, width: shown.width, height: shown.height)
+        let part = wanted.intersection(visible)
+        guard !part.isNull, part.width >= 1, part.height >= 1 else { return nil }
+        return (part, CGRect(x: (part.minX - wanted.minX) * magnification, y: (part.minY - wanted.minY) * magnification,
+                             width: part.width * magnification, height: part.height * magnification))
     }
 
-    private final class Lens: UIView {
-        weak var owner: SelectionLoupeView?
+    /// A picture of the source as it is on screen, not the source drawn
+    /// again: drawing a terminal again costs a screen of text for every
+    /// move of the finger and goes through the caches its own drawing
+    /// keeps. The loupe is not in the source's tree, so it is not in the
+    /// picture.
+    fileprivate func refresh() {
+        guard let source, let parts = Self.picture(focus: focus, in: source.bounds),
+              let next = source.resizableSnapshotView(from: parts.source, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+        next.frame = parts.lens
+        lens.addSubview(next)
+        picture?.removeFromSuperview()
+        picture = next
+    }
 
-        override func draw(_ rect: CGRect) {
-            guard let context = UIGraphicsGetCurrentContext() else { return }
-            owner?.drawLens(in: context, bounds: bounds)
-        }
+    /// A display link keeps its target: the loupe is held weakly so that
+    /// removing it is enough to end it.
+    private final class FrameTarget {
+        weak var loupe: SelectionLoupeView?
+        init(_ loupe: SelectionLoupeView) { self.loupe = loupe }
+        @MainActor @objc func frame() { loupe?.refresh() }
     }
 }
 #endif

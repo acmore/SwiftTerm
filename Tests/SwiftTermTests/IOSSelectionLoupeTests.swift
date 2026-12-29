@@ -29,42 +29,47 @@ final class IOSSelectionLoupeTests: XCTestCase {
         XCTAssertLessThan(0, reach)
     }
 
-    /// The reason for the loupe (#191): the first and the last columns are
-    /// in it. Each frame is also written to SWIFTTERM_LOUPE_SHOTS for a look.
-    func testTheLoupeShowsTheColumnsAtBothScreenEdges() throws {
+    func testThePictureIsCutToWhatTheSourceHasInViewAndKeepsTheFocusInTheMiddle() throws {
+        let size = SelectionLoupeView.size, m = SelectionLoupeView.magnification
+        // A scrolled terminal: its bounds start at the content offset.
+        let visible = CGRect(x: 0, y: 5000, width: 390, height: 600)
+        let middle = try XCTUnwrap(SelectionLoupeView.picture(focus: CGPoint(x: 200, y: 5300), in: visible))
+        XCTAssertEqual(middle.lens, CGRect(origin: .zero, size: size), "all of the loupe")
+        XCTAssertEqual(middle.source.midX, 200, accuracy: 0.01)
+        XCTAssertEqual(middle.source.midY, 5300, accuracy: 0.01)
+        XCTAssertEqual(middle.source.width, size.width / m, accuracy: 0.01)
+        // The first row: what lies above the view is not in the picture, and
+        // the rows that are stay where the focus puts them.
+        let top = try XCTUnwrap(SelectionLoupeView.picture(focus: CGPoint(x: 200, y: 5004), in: visible))
+        XCTAssertEqual(top.source.minY, 5000)
+        XCTAssertEqual(top.lens.maxY, size.height, accuracy: 0.01)
+        XCTAssertEqual(top.lens.minY, size.height / 2 - 4 * m, accuracy: 0.01)
+        XCTAssertNil(SelectionLoupeView.picture(focus: CGPoint(x: 200, y: 100), in: visible), "nothing in view")
+    }
+
+    /// The loupe is in the host for as long as a handle is dragged, on screen at both edges.
+    func testTheLoupeStaysOnScreenAtBothEdgesAndGoesWithTheDrag() throws {
         let window = UIWindow(frame: host)
         let root = UIViewController()
         window.rootViewController = root
         window.isHidden = false
         defer { window.isHidden = true }
         root.view.frame = window.bounds
-        root.view.backgroundColor = .black
         let view = TerminalView(frame: CGRect(x: 0, y: 80, width: 390, height: 600))
         root.view.addSubview(view)
         view.showsSelectionMagnifier = true
         view.showsSelectionEditMenu = false
         let cols = view.getTerminal().cols
-        let line = String((0..<cols).map { Character(UnicodeScalar(UInt8(65 + $0 % 26))) })
-        view.feed(text: (0..<30).map { _ in line }.joined(separator: "\r\n"))
+        view.feed(text: (0..<30).map { _ in String(repeating: "x", count: cols) }.joined(separator: "\r\n"))
         view.contentOffset = .zero
-        // The window's first drawing leaves out views added after it began.
-        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
         for (name, col) in [("left", 0), ("middle", cols / 2), ("right", cols)] {
             view.selection.setSelection(start: Position(col: col == 0 ? 0 : 4, row: 12), end: Position(col: col == 0 ? 8 : col, row: 12))
             let pan = DragPan()
-            let x = CGFloat(col) * view.cellDimension.width
-            pan.origin = CGPoint(x: x, y: 12.5 * view.cellDimension.height)
+            pan.origin = CGPoint(x: CGFloat(col) * view.cellDimension.width, y: 12.5 * view.cellDimension.height)
             pan.point = pan.origin
             view.panSelectionHandler(pan)
             let loupe = try XCTUnwrap(root.view.subviews.compactMap { $0 as? SelectionLoupeView }.first, name)
             XCTAssertTrue(root.view.bounds.contains(loupe.frame), "\(name): the body is on screen")
-            // The test's window is not on a screen: its layers are drawn, not the screen read.
-            window.layoutIfNeeded()
-            loupe.subviews.forEach { $0.layer.displayIfNeeded() }
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
-            if let folder = ProcessInfo.processInfo.environment["SWIFTTERM_LOUPE_SHOTS"] {
-                try image.pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("loupe-\(name).png"))
-            }
             pan.phase = .ended
             view.panSelectionHandler(pan)
             XCTAssertTrue(root.view.subviews.allSatisfy { !($0 is SelectionLoupeView) }, "\(name): gone with the drag")
